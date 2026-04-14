@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Legacy AI Pro - Vision Corrected</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/tesseract.js@v2.1.0/dist/tesseract.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg-deep: #050b18; --glass: rgba(255, 255, 255, 0.03); --border: rgba(255, 255, 255, 0.1); }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background: radial-gradient(circle at top left, #1e293b, #050b18); color: white; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+        .glass-container { background: var(--glass); backdrop-filter: blur(20px); border: 1px solid var(--border); border-radius: 24px; }
+        .grid-header { display: grid; grid-template-columns: 80px repeat(5, 1fr); border-bottom: 1px solid var(--border); }
+        .grid-body { display: grid; grid-template-columns: 80px repeat(5, 1fr); overflow-y: auto; flex: 1; }
+        .time-cell { min-height: 120px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+        .hour-label { font-size: 11px; color: #94a3b8; text-align: center; border-right: 1px solid var(--border); display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.2); }
+        
+        .reservation-card {
+            flex: 1; min-width: 100px; border-radius: 12px; padding: 10px; font-size: 11px;
+            border-left: 4px solid white; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.4);
+            position: relative; transition: all 0.2s ease; animation: popIn 0.3s ease-out;
+        }
+        .reservation-card:hover { transform: translateY(-2px); filter: brightness(1.1); }
+        .delete-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.5); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: 0.2s; font-weight: bold; }
+        .reservation-card:hover .delete-btn { opacity: 1; }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body class="p-4 md:p-6 gap-6">
+
+    <header class="flex justify-between items-center shrink-0 px-2">
+        <div class="flex items-center gap-4">
+            <div class="w-12 h-12 bg-gradient-to-tr from-emerald-400 to-blue-600 rounded-2xl flex items-center justify-center shadow-lg">
+                <span class="text-2xl italic font-black text-white">L</span>
+            </div>
+            <h1 class="text-2xl font-extrabold tracking-tight italic">LEGACY AI <span class="text-emerald-400 font-normal">PRO</span></h1>
+        </div>
+
+        <div class="flex gap-4">
+            <div class="flex bg-slate-800/50 p-1 rounded-xl border border-white/5 items-center">
+                <span class="px-6 text-xs font-bold uppercase tracking-widest text-emerald-400">Semana: Abril 13 - 17, 2026</span>
+            </div>
+            <label class="cursor-pointer bg-emerald-500 hover:bg-emerald-400 text-black px-6 py-3 rounded-xl font-bold transition flex items-center gap-2 shadow-xl shadow-emerald-500/20">
+                <span>⚡</span> SUBIR AGENDAMIENTO
+                <input type="file" id="uploader" class="hidden" accept="image/*" onchange="handleAIUpload(event)">
+            </label>
+        </div>
+    </header>
+
+    <div class="flex gap-6 flex-1 overflow-hidden">
+        <aside class="w-72 flex flex-col gap-6 shrink-0">
+            <div class="glass-container p-5">
+                <h3 class="text-[10px] font-bold text-slate-500 uppercase mb-3 tracking-widest">IA Vision Engine</h3>
+                <div id="ai-log" class="p-3 bg-black/40 rounded-xl border border-white/5 text-[11px] leading-relaxed">
+                    <span class="text-emerald-500 font-bold">●</span> Esperando captura de "Detalles de Bookings"...
+                </div>
+            </div>
+            <div class="glass-container p-5 flex-1 overflow-y-auto">
+                <h3 class="text-[10px] font-bold text-slate-500 uppercase mb-3 tracking-widest">Salas en Memoria</h3>
+                <div id="room-stats" class="space-y-2"></div>
+            </div>
+        </aside>
+
+        <main class="flex-1 glass-container overflow-hidden flex flex-col">
+            <div class="grid-header bg-white/5 shrink-0">
+                <div class="p-4 border-r border-white/10"></div>
+                <div class="p-4 text-center border-r border-white/10 text-[10px] font-bold text-slate-400">LUNES</div>
+                <div class="p-4 text-center border-r border-white/10 text-[10px] font-bold text-emerald-400">MARTES 14</div>
+                <div class="p-4 text-center border-r border-white/10 text-[10px] font-bold text-slate-400">MIÉRCOLES 15</div>
+                <div class="p-4 text-center border-r border-white/10 text-[10px] font-bold text-slate-400">JUEVES 16</div>
+                <div class="p-4 text-center text-[10px] font-bold text-slate-400">VIERNES 17</div>
+            </div>
+            <div class="grid-body" id="calendar-grid"></div>
+        </main>
+    </div>
+
+    <script>
+        let reservations = JSON.parse(localStorage.getItem('legacy_final_v1')) || [];
+        const roomColors = { 'L505': '#f59e0b', 'L706': '#0ea5e9', 'L721': '#10b981', 'L717': '#8b5cf6', 'L707': '#ec4899' };
+
+        function renderCalendar() {
+            const grid = document.getElementById('calendar-grid');
+            grid.innerHTML = '';
+            for (let h = 8; h <= 20; h++) {
+                const hourText = h > 12 ? `${h-12} PM` : `${h} AM`;
+                grid.innerHTML += `<div class="hour-label">${hourText}</div>`;
+                for (let d = 1; d <= 5; d++) {
+                    const dayReservations = reservations.filter(r => r.day === d && r.hour === h);
+                    let cardsHtml = '';
+                    dayReservations.forEach(res => {
+                        const color = roomColors[res.room] || '#64748b';
+                        cardsHtml += `
+                            <div class="reservation-card" style="background: ${color}25; border-color: ${color}; height: ${res.duration * 110}px;">
+                                <div class="delete-btn" onclick="deleteRes(${res.id})">×</div>
+                                <p class="font-black text-white text-sm tracking-tight">${res.room}</p>
+                                <p class="opacity-50 text-[9px] font-bold">JORGE HUGO</p>
+                                <p class="text-[10px] font-mono mt-2 opacity-90">${h}:00 - ${h+res.duration}:00</p>
+                            </div>`;
+                    });
+                    grid.innerHTML += `<div class="time-cell">${cardsHtml}</div>`;
+                }
+            }
+            updateStats();
+            localStorage.setItem('legacy_final_v1', JSON.stringify(reservations));
+        }
+
+        async function handleAIUpload(event) {
+            const file = event.target.files[0];
+            const log = document.getElementById('ai-log');
+            if (!file) return;
+
+            log.innerHTML = `<span class="text-blue-400 animate-pulse font-bold">🤖 ESCANEANDO TEXTO REAL...</span>`;
+            
+            Tesseract.recognize(file, 'spa').then(({ data: { text } }) => {
+                console.log("IA Scanned:", text);
+                const cleanText = text.toUpperCase();
+
+                // 1. Detectar Sala Correcta
+                let detectedRoom = "SALA";
+                const roomMatch = cleanText.match(/L\d{3}/);
+                if (roomMatch) detectedRoom = roomMatch[0];
+
+                // 2. Detectar Día
+                let dayIdx = 1;
+                if (cleanText.includes("MARTES") || cleanText.includes("14")) dayIdx = 2;
+                if (cleanText.includes("MIÉRCOLES") || cleanText.includes("15")) dayIdx = 3;
+                if (cleanText.includes("JUEVES") || cleanText.includes("16")) dayIdx = 4;
+                if (cleanText.includes("VIERNES") || cleanText.includes("17")) dayIdx = 5;
+
+                // 3. Detectar Hora y Duración
+                let hour = 13; // default 1pm
+                if (cleanText.includes("4:00") || cleanText.includes("16:00")) hour = 16;
+                if (cleanText.includes("6:00") || cleanText.includes("18:00")) hour = 18;
+                if (cleanText.includes("1:00") || cleanText.includes("13:00")) hour = 13;
+
+                let duration = cleanText.includes("3 HORAS") ? 3 : 2;
+
+                const newRes = { 
+                    id: Date.now(), day: dayIdx, hour: hour, 
+                    duration: duration, room: detectedRoom, 
+                    user: 'Jorge Hugo', color: roomColors[detectedRoom] || '#64748b'
+                };
+
+                reservations.push(newRes);
+                renderCalendar();
+                log.innerHTML = `<span class="text-emerald-400 font-bold">✔ DETECTADO: ${detectedRoom}</span><br>Agregado al calendario correctamente.`;
+            });
+        }
+
+        function deleteRes(id) {
+            reservations = reservations.filter(r => r.id !== id);
+            renderCalendar();
+        }
+
+        function updateStats() {
+            const stats = document.getElementById('room-stats');
+            const uniqueRooms = [...new Set(reservations.map(r => r.room))];
+            stats.innerHTML = uniqueRooms.map(r => `
+                <div class="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5">
+                    <span class="text-xs font-black text-emerald-400">${r}</span>
+                    <span class="text-[9px] bg-emerald-500/10 text-emerald-500 px-2 py-1 rounded">MEMORIA OK</span>
+                </div>`).join('');
+        }
+
+        renderCalendar();
+    </script>
+</body>
+</html>
